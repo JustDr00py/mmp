@@ -31,13 +31,13 @@ type B2Error struct {
 
 func (e *B2Error) Error() string {
 	if e.Message == "" {
-		return fmt.Sprintf("Backblaze: %s (HTTP %d)", e.Code, e.Status)
+		return fmt.Sprintf("backblaze: %s (HTTP %d)", e.Code, e.Status)
 	}
-	return "Backblaze: " + e.Message
+	return "backblaze: " + e.Message
 }
 
 // ErrB2Auth is returned when B2 refuses the key ID or application key.
-var ErrB2Auth = errors.New("Backblaze refused the key ID or application key")
+var ErrB2Auth = errors.New("the key ID or application key was refused")
 
 // b2Session is an authorized B2 connection (tokens last 24 hours; every
 // offsite operation starts a new one).
@@ -227,7 +227,7 @@ func (s *b2Session) download(ctx context.Context, bucket, name string, w io.Writ
 	req.Header.Set("Authorization", s.token)
 	resp, err := s.hc.Do(req)
 	if err != nil {
-		return fmt.Errorf("Backblaze: %w", err)
+		return fmt.Errorf("backblaze: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -252,7 +252,7 @@ func (s *b2Session) call(ctx context.Context, op string, in, out any) error {
 func b2Do(hc *http.Client, req *http.Request, out any) error {
 	resp, err := hc.Do(req)
 	if err != nil {
-		return fmt.Errorf("Backblaze: %w", err)
+		return fmt.Errorf("backblaze: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -263,7 +263,7 @@ func b2Do(hc *http.Client, req *http.Request, out any) error {
 		return nil
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-		return fmt.Errorf("Backblaze: bad answer: %w", err)
+		return fmt.Errorf("backblaze: bad answer: %w", err)
 	}
 	return nil
 }

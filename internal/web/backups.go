@@ -185,7 +185,7 @@ func (ui *UI) backupOffsiteSave(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		if err := ui.Backups.Offsite.Check(ctx, s); err != nil {
 			ui.Log.Warn("web: backblaze check failed", "bucket", s.Bucket, "err", err)
-			refuse("Could not use Backblaze: " + strings.TrimPrefix(err.Error(), "Backblaze: ") + ". Nothing was saved.")
+			refuse("Could not use Backblaze: " + strings.TrimPrefix(err.Error(), "backblaze: ") + ". Nothing was saved.")
 			return
 		}
 	}
