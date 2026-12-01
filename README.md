@@ -557,11 +557,17 @@ after a restore. Backups contain provider logins and customer tokens, so keep do
   pause for a few seconds; everyone signs in again). Backups from older MMP versions restore and are
   upgraded; backups from newer versions are refused.
 - **Upload** a backup file to restore it on another machine (e.g. moving to production).
+- **Copy to Backblaze B2** (optional) sends a copy of every automatic and *Back up now* backup to a B2
+  bucket right after it is made; any other backup has a *Send to Backblaze* button. Make a private bucket
+  and an application key limited to it with read and write access, then enter the key ID, key, bucket and
+  an optional folder (one per server if several share a bucket). MMP keeps the last *N* automatic backups in
+  the bucket (0 keeps all). The *In Backblaze* list copies a backup back to the server, e.g. on a fresh
+  install: set up Backblaze, copy the backup, restore it. These settings stay with the machine on a restore.
 
 From the command line, for when the admin UI is not usable:
 
 ```sh
-docker compose exec mmp mmp -backup                                # writes a manual backup
+docker compose exec mmp mmp -backup                                # writes a manual backup (and copies it to Backblaze if on)
 docker compose stop mmp
 docker compose run --rm mmp -restore /var/lib/mmp/backups/<file>   # replaces all data
 docker compose start mmp

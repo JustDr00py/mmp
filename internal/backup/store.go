@@ -97,14 +97,20 @@ func (s *Store) Path(name string) (string, error) {
 
 // Create makes a backup of the given kind and returns its name.
 func (s *Store) Create(ctx context.Context, kind string) (Info, error) {
-	return s.save(kind, func(w io.Writer) (Manifest, error) {
+	return s.save(kind, "", func(w io.Writer) (Manifest, error) {
 		return Create(ctx, s.Pool, w, s.Version, kind, s.Dir)
 	})
 }
 
 // Import stores an uploaded backup after checking it is one.
 func (s *Store) Import(r io.Reader) (Info, error) {
-	return s.save(KindUpload, func(w io.Writer) (Manifest, error) {
+	return s.importAs("", r)
+}
+
+// importAs stores a backup read from r under name ("" names it as an
+// upload), after checking it is one.
+func (s *Store) importAs(name string, r io.Reader) (Info, error) {
+	return s.save(KindUpload, name, func(w io.Writer) (Manifest, error) {
 		tmp, ok := w.(*os.File)
 		if !ok {
 			return Manifest{}, errors.New("backups: import needs a file")
@@ -125,8 +131,16 @@ func (s *Store) Import(r io.Reader) (Info, error) {
 }
 
 // save writes a new backup through write into a temporary file and moves
-// it into place only when complete.
-func (s *Store) save(kind string, write func(io.Writer) (Manifest, error)) (Info, error) {
+// it into place only when complete. An empty name picks a fresh one for
+// kind; a given name must be a backup name not in use.
+func (s *Store) save(kind, name string, write func(io.Writer) (Manifest, error)) (Info, error) {
+	if name != "" {
+		m := fileRe.FindStringSubmatch(name)
+		if m == nil {
+			return Info{}, ErrNotFound
+		}
+		kind = m[1]
+	}
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return Info{}, fmt.Errorf("backups: %w", err)
 	}
@@ -142,7 +156,11 @@ func (s *Store) save(kind string, write func(io.Writer) (Manifest, error)) (Info
 	if err != nil {
 		return Info{}, err
 	}
-	name := s.freeName(kind, time.Now().UTC())
+	if name == "" {
+		name = s.freeName(kind, time.Now().UTC())
+	} else if _, err := os.Stat(filepath.Join(s.Dir, name)); !errors.Is(err, os.ErrNotExist) {
+		return Info{}, fmt.Errorf("%s is already on this server", name)
+	}
 	if err := os.Rename(tmp.Name(), filepath.Join(s.Dir, name)); err != nil {
 		return Info{}, fmt.Errorf("backups: %w", err)
 	}

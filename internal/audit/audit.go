@@ -179,6 +179,7 @@ var verbs = map[string]string{
 	"upload": "uploaded", "fill": "filled channel groups", "group": "moved channels to a group",
 	"apply": "applied matches", "create": "created", "new": "created", "logout": "signed out",
 	"match": "changed automatic matching", "events": "changed the history setting",
+	"send": "sent to Backblaze", "fetch": "copied from Backblaze", "b2": "changed the Backblaze settings",
 }
 
 // pageVerbs name page-level actions whose last word means something else
