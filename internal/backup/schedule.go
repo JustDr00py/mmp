@@ -143,9 +143,10 @@ type Status struct {
 
 // Scheduler runs automatic backups.
 type Scheduler struct {
-	Store *Store
-	Log   *slog.Logger
-	Now   func() time.Time // tests
+	Store   *Store
+	Offsite *Offsite // nil: no Backblaze copies
+	Log     *slog.Logger
+	Now     func() time.Time // tests
 
 	mu     sync.Mutex
 	status Status
@@ -200,21 +201,31 @@ func (s *Scheduler) Tick(ctx context.Context) {
 	if st := s.Status(); st.Error != "" && s.now().Sub(st.At) < 15*time.Minute {
 		return
 	}
-	unlock := s.Lock()
-	defer unlock()
-	info, err := s.Store.Create(ctx, KindAuto)
+	info, err := s.create(ctx, sched.Keep)
 	st := Status{At: s.now(), Name: info.Name}
 	if err != nil {
 		st.Error = err.Error()
-		s.Log.Error("backup: automatic backup failed", "err", err)
-	} else {
-		removed, perr := s.Store.Prune(sched.Keep)
-		if perr != nil {
-			s.Log.Warn("backup: prune", "err", perr)
-		}
-		s.Log.Info("backup: automatic backup done", "file", info.Name, "bytes", info.Size, "pruned", removed)
 	}
 	s.mu.Lock()
 	s.status = st
 	s.mu.Unlock()
+	if err == nil {
+		s.Offsite.AfterCreate(ctx, info) // outside the lock: an upload must not hold up restores
+	}
+}
+
+// create makes an automatic backup and prunes old ones.
+func (s *Scheduler) create(ctx context.Context, keep int) (Info, error) {
+	defer s.Lock()()
+	info, err := s.Store.Create(ctx, KindAuto)
+	if err != nil {
+		s.Log.Error("backup: automatic backup failed", "err", err)
+		return info, err
+	}
+	removed, perr := s.Store.Prune(keep)
+	if perr != nil {
+		s.Log.Warn("backup: prune", "err", perr)
+	}
+	s.Log.Info("backup: automatic backup done", "file", info.Name, "bytes", info.Size, "pruned", removed)
+	return info, nil
 }

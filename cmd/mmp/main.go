@@ -4,6 +4,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -363,8 +364,9 @@ func newBackups(pool *pgxpool.Pool, cfg config.Config, log *slog.Logger) (*backu
 		return nil, err
 	}
 	store := &backup.Store{Dir: cfg.Backup.Dir, Pool: pool, Version: version}
-	return &backup.Service{Store: store, Scheduler: &backup.Scheduler{Store: store, Log: log},
-		Migrator: db.Migrator{DSN: cfg.DB.DSN}, Latest: latest}, nil
+	offsite := &backup.Offsite{Store: store, Log: log}
+	return &backup.Service{Store: store, Scheduler: &backup.Scheduler{Store: store, Offsite: offsite, Log: log},
+		Offsite: offsite, Migrator: db.Migrator{DSN: cfg.DB.DSN}, Latest: latest}, nil
 }
 
 // runBackupCLI handles -backup and -restore (for when the admin UI is not
@@ -396,6 +398,13 @@ func runBackupCLI(ctx context.Context, configPath string, create bool, restore s
 			return err
 		}
 		fmt.Printf("backup written: %s (%d bytes, %d rows)\n", filepath.Join(cfg.Backup.Dir, info.Name), info.Size, info.Manifest.Rows())
+		switch err := svc.Offsite.Upload(ctx, info.Name); {
+		case errors.Is(err, backup.ErrOffsiteOff):
+		case err != nil:
+			return fmt.Errorf("backup written, but copying it to Backblaze failed: %w", err)
+		default:
+			fmt.Println("copied to Backblaze")
+		}
 		return nil
 	}
 	m, safety, err := svc.RestoreFile(ctx, restore)

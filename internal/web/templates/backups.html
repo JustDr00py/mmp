@@ -36,6 +36,8 @@
             <button type="submit" class="danger small">Restore this backup</button>
           </form>
         </details>{{end}}
+        {{if $d.Offsite.Enabled}}<form method="post" action="/admin/backups/{{.Name}}/send">
+          <button type="submit" class="small secondary">Send to Backblaze</button></form>{{end}}
         <form method="post" action="/admin/backups/{{.Name}}/delete" data-confirm="Delete {{.Name}}? This cannot be undone.">
           <button type="submit" class="small secondary">Delete</button></form>
       </div></td>
@@ -43,6 +45,11 @@
   </table></div>
   {{else}}<div class="card empty"><p>No backups yet.</p><p class="muted">Press “Back up now”, or turn on automatic backups.</p></div>{{end}}
   <p class="hint">Stored in <span class="mono">{{$d.Dir}}</span> on the server.</p>
+
+  {{if $d.Offsite.Enabled}}
+  <h2>In Backblaze</h2>
+  <div id="remote" hx-get="/admin/backups/remote" hx-trigger="load" hx-swap="outerHTML"><p class="muted">Reading the bucket…</p></div>
+  {{end}}
 
   <h2>Restore from a file</h2>
   <form class="card form" method="post" action="/admin/backups/upload" enctype="multipart/form-data">
@@ -71,6 +78,57 @@
       {{with $d.Status.At}}{{if not .IsZero}}<br>Last automatic run: {{when .}}{{end}}{{end}}{{with $d.Status.Error}} — <span class="errmsg">failed: {{.}}</span>{{end}}
     </div>
   </form>
+
+  {{if $d.OffsiteOn}}
+  <h2 id="backblaze">Copy to Backblaze B2</h2>
+  {{with $d.OffsiteError}}<p class="error" role="alert" data-scroll-here>{{.}}</p>{{end}}
+  <form class="card form" method="post" action="/admin/backups/b2">
+    <p class="hint">Keeps a copy of each backup off this server. Automatic and “Back up now” backups are sent right after
+      they are made; send any other with its “Send to Backblaze” button.</p>
+    <label class="check"><input type="checkbox" name="enabled"{{if $d.Offsite.Enabled}} checked{{end}}> Copy backups to Backblaze</label>
+    <div class="grid2">
+      <label>Key ID<input name="key_id" value="{{$d.Offsite.KeyID}}" autocomplete="off" spellcheck="false"></label>
+      <label>Application key<input type="password" name="app_key" autocomplete="off" spellcheck="false"
+        placeholder="{{if $d.KeySaved}}Saved {{$d.KeyHint}}, leave empty to keep it{{else}}shown once when you make the key{{end}}"></label>
+    </div>
+    {{if $d.KeySaved}}<label class="check"><input type="checkbox" name="clear_key"> Remove the saved key</label>{{end}}
+    <span class="hint">Make an application key in Backblaze under <a href="https://secure.backblaze.com/app_keys.htm" target="_blank" rel="noopener noreferrer">Application Keys</a>,
+      limited to the bucket, with read and write access.</span>
+    <div class="grid2">
+      <label>Bucket<input name="bucket" value="{{$d.Offsite.Bucket}}" autocomplete="off" spellcheck="false" placeholder="my-mmp-backups">
+        <span class="hint">Make it private.</span></label>
+      <label>Folder<input name="prefix" value="{{$d.Offsite.Prefix}}" autocomplete="off" spellcheck="false" placeholder="(top of the bucket)">
+        <span class="hint">One per server, if several share the bucket.</span></label>
+    </div>
+    <label>Keep in Backblaze the last<input type="number" name="keep" min="0" max="1000" value="{{$d.Offsite.Keep}}" required>
+      <span class="hint">automatic backups; older ones are deleted from the bucket. 0 keeps all (or let a bucket lifecycle rule decide).
+        Other backups stay until you delete them in Backblaze.</span></label>
+    <div class="row"><button type="submit">Save</button><span class="hint">A new key or bucket is tried before it is saved.</span></div>
+    <div class="sub">
+      {{with $d.OffsiteStatus}}{{if .Sending}}Sending {{.Sending}} now…{{else if not .At.IsZero}}Last copy: {{.Name}}, {{when .At}}{{with .Error}} — <span class="errmsg">failed: {{.}}</span>{{end}}{{end}}{{end}}
+    </div>
+  </form>
+  {{end}}
 </section>
 </div>
 {{end}}
+
+{{define "remote"}}<div id="remote">
+  {{with .Error}}<p class="error" role="alert">Could not read the bucket: {{.}}</p>{{else}}
+  {{if .Files}}
+  <div class="table-wrap"><table class="stack">
+    <thead><tr><th>Backup</th><th class="num">Size</th><th></th></tr></thead>
+    <tbody>{{range .Files}}
+    <tr>
+      <td class="cell-title"><span class="mono">{{.Name}}</span><div class="sub">{{when .Created}}</div></td>
+      <td class="num" data-label="Size">{{size .Size}}</td>
+      <td class="cell-actions"><div class="actions">
+        {{if .Local}}<span class="pill ok">on this server</span>{{else}}
+        <form method="post" action="/admin/backups/{{.Name}}/fetch"><button type="submit" class="small secondary">Copy to server</button></form>{{end}}
+      </div></td>
+    </tr>{{end}}</tbody>
+  </table></div>
+  {{else}}<div class="card empty"><p>No backups in the bucket yet.</p></div>{{end}}{{end}}
+  <p class="hint">Bucket <span class="mono">{{.Bucket}}</span>{{with .Folder}}, folder <span class="mono">{{.}}/</span>{{end}}.
+    A copied backup joins the list above; nothing is restored until you choose Restore.</p>
+</div>{{end}}

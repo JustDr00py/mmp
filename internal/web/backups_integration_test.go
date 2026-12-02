@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
@@ -139,5 +140,66 @@ func TestBackupsPage(t *testing.T) {
 	// Restart is requested once per restore (asynchronously).
 	for i := 0; i < 50 && restarts.Load() == 0; i++ {
 		b.get("/admin/backups")
+	}
+}
+
+func TestBackupsBackblazeForm(t *testing.T) {
+	// A Backblaze that refuses every key.
+	b2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		w.Write([]byte(`{"status":401,"code":"bad_auth_token","message":"bad key"}`))
+	}))
+	t.Cleanup(b2.Close)
+	var svc *backup.Service
+	b, _ := pgUI(t, func(d *Deps, pool *pgxpool.Pool) {
+		store := &backup.Store{Dir: t.TempDir(), Pool: pool, Version: "v-test"}
+		o := &backup.Offsite{Store: store, Log: slog.New(slog.DiscardHandler), API: b2.URL, HTTP: b2.Client()}
+		svc = &backup.Service{Store: store, Scheduler: &backup.Scheduler{Store: store, Offsite: o, Log: o.Log}, Offsite: o}
+		d.Backups = svc
+	})
+	ctx := context.Background()
+
+	_, body := b.get("/admin/backups")
+	if !strings.Contains(body, "Copy to Backblaze B2") || strings.Contains(body, "In Backblaze") || strings.Contains(body, "Send to Backblaze</button>") {
+		t.Fatalf("page with Backblaze off:\n%s", body)
+	}
+
+	// Turning it on needs a key; a refused key saves nothing.
+	if resp, body := b.post("/admin/backups/b2", url.Values{"enabled": {"on"}, "bucket": {"my-bucket"}, "keep": {"30"}}, b.base); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "enter the key ID") {
+		t.Errorf("no key = %d", resp.StatusCode)
+	}
+	form := url.Values{"enabled": {"on"}, "key_id": {"kid"}, "app_key": {"supersecretkey123"}, "bucket": {"my-bucket"}, "prefix": {"/srv1/"}, "keep": {"30"}}
+	resp, body := b.post("/admin/backups/b2", form, b.base)
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Could not use Backblaze") ||
+		strings.Contains(body, "supersecretkey123") || !strings.Contains(body, `value="my-bucket"`) {
+		t.Errorf("refused key = %d\n%s", resp.StatusCode, body)
+	}
+	if s, _ := backup.LoadOffsite(ctx, svc.Pool); s.Enabled || s.AppKey != "" {
+		t.Errorf("saved after a refused key: %+v", s)
+	}
+
+	// Saved while off (not checked); the key is kept but never shown.
+	form.Del("enabled")
+	if resp, _ := b.post("/admin/backups/b2", form, b.base); resp.Header.Get("Location") != "/admin/backups?msg=b2saved" {
+		t.Fatalf("save = %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	_, body = b.get("/admin/backups?msg=b2saved")
+	if strings.Contains(body, "supersecretkey123") || !strings.Contains(body, "Saved …y123") || !strings.Contains(body, `value="srv1"`) {
+		t.Errorf("after save:\n%s", body)
+	}
+	form.Set("app_key", "") // empty keeps the saved key
+	form.Set("keep", "5")
+	b.post("/admin/backups/b2", form, b.base)
+	if s, _ := backup.LoadOffsite(ctx, svc.Pool); s.AppKey != "supersecretkey123" || s.Keep != 5 || s.Prefix != "srv1" {
+		t.Errorf("settings = %+v", s)
+	}
+
+	// Sending while off is refused.
+	info, err := svc.Create(ctx, backup.KindManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, body := b.post("/admin/backups/"+info.Name+"/send", url.Values{}, b.base); resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "is off") {
+		t.Errorf("send while off = %d", resp.StatusCode)
 	}
 }
