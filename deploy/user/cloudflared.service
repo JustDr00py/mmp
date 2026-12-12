@@ -1,0 +1,24 @@
+# Cloudflare Tunnel to MMP, run as a systemd *user* service.
+#
+# Use this on hosts without root (shared seedboxes, rootless Docker). The
+# process still lives in your user.slice, so it does not escape a shared
+# memory budget the way deploy/systemd/ does; it only removes Docker's
+# overhead from that slice. Install steps: deploy/user/README.md
+[Unit]
+Description=Cloudflare Tunnel to MMP (user)
+Documentation=https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/
+
+[Service]
+Type=simple
+ExecStart=%h/bin/cloudflared tunnel --no-autoupdate run
+EnvironmentFile=%h/.config/cloudflared/tunnel.env
+Restart=always
+RestartSec=5
+
+# Hardening an unprivileged user manager can apply.
+NoNewPrivileges=true
+PrivateTmp=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=default.target

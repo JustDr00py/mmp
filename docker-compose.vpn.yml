@@ -174,6 +174,9 @@ services:
   # Cloudflare Tunnel section of .env.example. MMP lives in gluetun's network,
   # so in the tunnel's Public Hostname point the service at
   # http://gluetun:8080. The tunnel itself does not go through the VPN.
+  # On a shared or memory-constrained host, run it as a systemd system service
+  # (deploy/systemd/) or, without root, as a user service (deploy/user/) instead
+  # of this container.
   cloudflared:
     image: docker.io/cloudflare/cloudflared:${CLOUDFLARED_VERSION:-latest}
     profiles: ["tunnel"]

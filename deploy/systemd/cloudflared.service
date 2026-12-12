@@ -1,0 +1,40 @@
+# Cloudflare Tunnel to MMP, run as a systemd system service.
+#
+# Use this instead of the compose `cloudflared` service when the login's
+# user.slice is memory-constrained (shared / provider-throttled hosts). A busy
+# neighbour in user.slice can stall the tunnel's QUIC keepalives and make
+# Cloudflare answer 502 even though MMP itself is healthy. A system service
+# defaults to system.slice, which is not subject to that budget.
+#
+# Install steps: deploy/systemd/README.md
+[Unit]
+Description=Cloudflare Tunnel to MMP
+Documentation=https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cloudflared
+Group=cloudflared
+EnvironmentFile=/etc/cloudflared/tunnel.env
+ExecStart=/usr/local/bin/cloudflared tunnel --no-autoupdate run
+Restart=always
+RestartSec=5
+
+# Hardening. Drop ProtectSystem or set it to "full" if cloudflared ever needs
+# to write outside its temporary/state directories.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+# No Slice= on purpose: a system service lives in system.slice. Never point
+# this at user.slice, or it inherits the very cap this file exists to avoid.
+
+[Install]
+WantedBy=multi-user.target

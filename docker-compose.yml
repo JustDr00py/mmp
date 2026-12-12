@@ -88,6 +88,9 @@ services:
   # (COMPOSE_PROFILES=tunnel in .env) and CLOUDFLARE_TUNNEL_TOKEN set; see the
   # Cloudflare Tunnel section of .env.example. In the tunnel's Public
   # Hostname, point the service at http://mmp:8080.
+  # On a shared or memory-constrained host, run it as a systemd system service
+  # (deploy/systemd/) or, without root, as a user service (deploy/user/) instead
+  # of this container.
   cloudflared:
     image: docker.io/cloudflare/cloudflared:${CLOUDFLARED_VERSION:-latest}
     profiles: ["tunnel"]
