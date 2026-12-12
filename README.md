@@ -695,6 +695,18 @@ uses one of their connections and one of the provider's.
 
   `docker compose up -d` then starts it with the rest of the stack. Check Cloudflare's terms before
   streaming video through it.
+- **Cloudflare Tunnel outside Docker (shared / memory-constrained hosts):** the compose
+  `cloudflared` service runs under rootless Docker, inside your login's `user.slice`. On a shared or
+  provider-throttled host, another tenant can exhaust that slice's memory; reclaim stalls the tunnel's
+  QUIC keepalives, Cloudflare loses its connector, and viewers get `502` even though MMP is healthy.
+  Running the tunnel as a systemd *system* service moves it to `system.slice`, which is not subject to
+  that budget. Ready-to-use files and steps are in [`deploy/systemd/`](deploy/systemd/README.md):
+  install instead of the compose service, point the tunnel's Public Hostname at
+  `http://127.0.0.1:8080`, and set `MMP_HTTP_TRUSTED_PROXIES` to the backend network's gateway —
+  `172.28.0.1` with `docker-compose.yml`, `172.29.0.1` with the VPN file. On a host without
+  root (a shared seedbox with rootless Docker, for example), install the user-space unit in
+  [`deploy/user/`](deploy/user/README.md) instead; it stays in `user.slice` but drops Docker's
+  overhead from it.
 - **Providers on your own network:** a provider chooses every URL MMP fetches (playlist entries, redirects,
   HLS segments), so MMP refuses to connect to loopback, private (10.x, 172.16-31.x, 192.168.x, fd00::/8),
   link-local (including 169.254.169.254 cloud metadata) and other non-public addresses. Otherwise a
