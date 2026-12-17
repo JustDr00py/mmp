@@ -315,6 +315,14 @@ GROUP BY v.pool_key, v.kind, v.external_id
 HAVING sqlc.arg('is_admin')::bool OR bool_or(g.id IS NOT NULL)
 ORDER BY min(v.provider_priority), 3, 1;
 
+-- name: ListUserVODGrants :many
+-- The VOD categories a user's bouquets grant, in id order: what decides
+-- which movies and series the user sees (the list cache's key).
+SELECT DISTINCT bv.vod_category_id::bigint AS id FROM bouquet_vod_categories bv
+JOIN user_bouquets ub ON ub.bouquet_id = bv.bouquet_id
+WHERE ub.user_id = sqlc.arg('user_id')
+ORDER BY 1;
+
 -- name: ListUserVODItems :many
 -- category_id NULL = every visible category; any copy's id selects it.
 -- Copies of one title (same title_key, else same pooled panel id) list

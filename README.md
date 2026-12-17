@@ -364,6 +364,12 @@ keeps it stored, so ticking it again restores everything. To free the space, use
 on the provider's edit page (with importing off). It removes the movies, series, episodes and categories, and
 those categories leave bouquets; the provider's live streams stay.
 
+**Big catalogs:** MMP keeps each finished movie and series list in memory, gzipped, one per set of
+categories customers' bouquets grant, so apps get the full list in a second or two. Imports, TMDB passes
+and admin changes clear the kept lists, and the lists in use are built again in the background. Building a
+list reads every title, so with 100k+ movies give Postgres more memory (`MMP_PG_SHARED_BUFFERS` in
+`.env.example`) or the first build after a change can take a minute.
+
 ## Running from source
 
 Requirements: Go 1.26+ and PostgreSQL (tested with 17, which the compose file uses).
@@ -677,6 +683,9 @@ uses one of their connections and one of the provider's.
   `127.0.0.1` only (for local tools and tests); remove the postgres `ports:` entry if nothing on the host
   needs it. Postgres stores the password in its volume on first start, so changing it later also needs
   `ALTER ROLE mmp PASSWORD '...'` inside the database. Back up with `pg_dump`. All state lives in Postgres.
+  Postgres runs with its own memory defaults (128MB of `shared_buffers`); with a large movie catalog set
+  `MMP_PG_SHARED_BUFFERS`, `MMP_PG_WORK_MEM` and `MMP_PG_EFFECTIVE_CACHE_SIZE` in `.env` (see
+  `.env.example`) and restart it with `docker compose up -d postgres`.
 - **TLS / reverse proxy:** put MMP behind nginx, Caddy or Traefik for HTTPS, and set `base_url` to the
   `https://` address (the admin cookie then becomes `Secure` automatically). Turn off response buffering
   for streams and the dashboard (`proxy_buffering off;` in nginx; MMP also sends `X-Accel-Buffering: no`)
@@ -694,7 +703,9 @@ uses one of their connections and one of the provider's.
   ```
 
   `docker compose up -d` then starts it with the rest of the stack. Check Cloudflare's terms before
-  streaming video through it.
+  streaming video through it. cloudflared's request errors carry the full URL, which for Xtream players
+  holds the customer's username and password; `CLOUDFLARED_LOGLEVEL=fatal` keeps them out of its log
+  (`TUNNEL_LOGLEVEL=fatal` in `tunnel.env` for the systemd units below).
 - **Cloudflare Tunnel outside Docker (shared / memory-constrained hosts):** the compose
   `cloudflared` service runs under rootless Docker, inside your login's `user.slice`. On a shared or
   provider-throttled host, another tenant can exhaust that slice's memory; reclaim stalls the tunnel's

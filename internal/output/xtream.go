@@ -117,6 +117,9 @@ func (h *Handlers) RootAPI(w http.ResponseWriter, r *http.Request) bool {
 // playerAPI is /player_api.php?username=&password=[&action=...].
 // Credentials may come in the query or a POSTed form.
 func (h *Handlers) playerAPI(w http.ResponseWriter, r *http.Request) {
+	// Lists run to tens of MB of JSON; gzipped they are a few.
+	w, done := withGzipJSON(w, r)
+	defer done()
 	user, pass := r.FormValue("username"), r.FormValue("password")
 	u, err := h.authPassword(r, user, pass)
 	if err != nil {

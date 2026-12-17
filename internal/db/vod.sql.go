@@ -965,6 +965,35 @@ func (q *Queries) ListUserVODCategories(ctx context.Context, arg ListUserVODCate
 	return items, nil
 }
 
+const listUserVODGrants = `-- name: ListUserVODGrants :many
+SELECT DISTINCT bv.vod_category_id::bigint AS id FROM bouquet_vod_categories bv
+JOIN user_bouquets ub ON ub.bouquet_id = bv.bouquet_id
+WHERE ub.user_id = $1
+ORDER BY 1
+`
+
+// The VOD categories a user's bouquets grant, in id order: what decides
+// which movies and series the user sees (the list cache's key).
+func (q *Queries) ListUserVODGrants(ctx context.Context, userID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listUserVODGrants, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserVODItemCopies = `-- name: ListUserVODItemCopies :many
 WITH granted AS (
     SELECT DISTINCT bv.vod_category_id AS id FROM bouquet_vod_categories bv
