@@ -245,14 +245,17 @@ type VODLibrary interface {
 
 // Deps are the UI's collaborators.
 type Deps struct {
-	Auth       *auth.Authenticator
-	Store      Store
-	Refresh    Refresher
-	Match      Matcher
-	Live       LiveStatus           // optional
-	Viewers    LiveViewers          // optional: who is watching, for the dashboard
-	Slots      func() map[int64]int // provider slots in use; optional
-	LoginLimit *auth.Limiter        // locks out repeated login failures; optional
+	Auth    *auth.Authenticator
+	Store   Store
+	Refresh Refresher
+	Match   Matcher
+	// AfterChange runs after every change made in the UI, e.g. to drop
+	// cached customer lists; optional.
+	AfterChange func()
+	Live        LiveStatus           // optional
+	Viewers     LiveViewers          // optional: who is watching, for the dashboard
+	Slots       func() map[int64]int // provider slots in use; optional
+	LoginLimit  *auth.Limiter        // locks out repeated login failures; optional
 	// Connections reports open customer streams per user; optional.
 	Connections func() map[int64]int
 	// InTx runs fn atomically (user + bouquet changes); nil runs directly.
@@ -493,8 +496,14 @@ func (ui *UI) Mount(r chi.Router) {
 func (ui *UI) invalidateMatch(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next.ServeHTTP(w, r)
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && ui.Match != nil {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			return
+		}
+		if ui.Match != nil {
 			ui.Match.Invalidate()
+		}
+		if ui.AfterChange != nil {
+			ui.AfterChange()
 		}
 	})
 }

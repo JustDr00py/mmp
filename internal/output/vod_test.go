@@ -67,6 +67,13 @@ func (f *fakeVOD) ListUserVODItems(_ context.Context, a db.ListUserVODItemsParam
 var show = db.ListUserSeriesRow{ID: 7, Name: "The Show", Cover: "http://img.example/show.jpg", Plot: "A plot.", Cast: "A, B",
 	Director: "D", Genre: "Drama", ReleaseDate: "2020-01-01", Rating: f32(8), LastModified: tp(1700000500), CategoryID: 5}
 
+func (f *fakeVOD) ListUserVODGrants(_ context.Context, userID int64) ([]int64, error) {
+	if userID == 1 {
+		return []int64{1, 5}, nil
+	}
+	return nil, nil
+}
+
 func (f *fakeVOD) ListUserSeries(_ context.Context, a db.ListUserSeriesParams) ([]db.ListUserSeriesRow, error) {
 	if !granted(a.UserID, a.IsAdmin, show.CategoryID) || (a.CategoryID != nil && *a.CategoryID != 5) {
 		return nil, nil

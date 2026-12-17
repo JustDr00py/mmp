@@ -215,8 +215,14 @@ func run(ctx context.Context, configPath string, migrateOnly bool) error {
 		router.AfterRefresh(ctx, p) // slot names change with a refresh; after auto-match, which may relink slots
 	}
 	// VOD library: TMDB lookups after VOD imports (when on in Settings).
-	vodLibrary := &vodmeta.Matcher{DB: pool, Log: log}
-	refresher.AfterVODRefresh = func(db.Provider) { vodLibrary.Trigger() }
+	// Finished movie and series lists for customers, dropped whenever the
+	// catalog may have changed: VOD imports, TMDB passes, admin changes.
+	vodLists := &output.VODLists{}
+	vodLibrary := &vodmeta.Matcher{DB: pool, Log: log, AfterRun: vodLists.Invalidate}
+	refresher.AfterVODRefresh = func(db.Provider) {
+		vodLists.Invalidate()
+		vodLibrary.Trigger()
+	}
 	// Titles stored by an older parser are parsed again (and misses of an
 	// older matcher forgotten) in the background, then looked up.
 	go func() {
@@ -228,7 +234,7 @@ func run(ctx context.Context, configPath string, migrateOnly bool) error {
 			vodLibrary.Trigger()
 		}
 	}()
-	apiEnv := &api.Env{Log: log, Store: db.New(pool), Refresh: refresher,
+	apiEnv := &api.Env{Log: log, Store: db.New(pool), Refresh: refresher, AfterChange: vodLists.Invalidate,
 		Match: matcher, Streams: streams, Auth: authn, LoginLimit: loginLimit, Audit: auditLog, DefaultRefresh: cfg.Refresh.Interval.Duration,
 		InTx: func(ctx context.Context, fn func(api.Store) error) error {
 			return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return fn(db.New(tx)) })
@@ -272,6 +278,7 @@ func run(ctx context.Context, configPath string, migrateOnly bool) error {
 	outputs.Slots = capacity // VOD playback shares provider slots with live sessions
 	outputs.VOD = &output.VODCatalog{Queries: queries, Refresher: refresher,
 		InfoTTL: cfg.VOD.InfoTTL.Duration, EpisodeTTL: cfg.VOD.EpisodeTTL.Duration}
+	outputs.VODLists = vodLists
 	if hc := cfg.HLS; hc.Enabled {
 		outputs.HLS = output.NewHLS(ctx, output.HLSConfig{Segment: hc.Segment.Duration, Window: hc.Window, Backlog: hc.Backlog.Duration, Idle: hc.Idle.Duration},
 			streams, access, log)
@@ -301,7 +308,7 @@ func run(ctx context.Context, configPath string, migrateOnly bool) error {
 		vpn = &web.VPN{Client: client, Keeper: keeper, Servers: &gluetun.ServerList{Path: gc.ServersFile}}
 		go keeper.Run(ctx)
 	}
-	ui, err := web.New(web.Deps{VODLibrary: vodLibrary, VPN: vpn, Routes: router, Auth: authn, Store: queries, Refresh: refresher, Match: matcher, Live: streams, Viewers: access,
+	ui, err := web.New(web.Deps{AfterChange: vodLists.Invalidate, VODLibrary: vodLibrary, VPN: vpn, Routes: router, Auth: authn, Store: queries, Refresh: refresher, Match: matcher, Live: streams, Viewers: access,
 		Backups: backups, Logos: logoLib, LogoUpdateInterval: cfg.Logos.UpdateInterval.Duration, Restart: func() { restartSelf(log) },
 		Slots: capacity.Snapshot, Connections: access.Connections, BaseURL: cfg.BaseURL, Log: log, Version: version, Ctx: ctx,
 		DefaultRefresh: cfg.Refresh.Interval.Duration, EpisodeTTL: cfg.VOD.EpisodeTTL.Duration,

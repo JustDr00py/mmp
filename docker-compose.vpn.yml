@@ -31,6 +31,20 @@ services:
       POSTGRES_USER: mmp
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see .env.example)}
       POSTGRES_DB: mmp
+    # Memory for Postgres (blank in .env = Postgres's own defaults). The
+    # movie and series lists read hundreds of MB; with the default 128MB of
+    # shared_buffers they come from disk whenever they are not cached, and a
+    # big VOD catalog lists slowly. See "Postgres memory" in .env.example.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${MMP_PG_SHARED_BUFFERS:-128MB}
+      - -c
+      - work_mem=${MMP_PG_WORK_MEM:-4MB}
+      - -c
+      - effective_cache_size=${MMP_PG_EFFECTIVE_CACHE_SIZE:-4GB}
+    # Room for parallel queries' shared memory (a limit, not reserved).
+    shm_size: ${MMP_PG_SHM_SIZE:-256mb}
     networks:
       backend:
         ipv4_address: ${MMP_POSTGRES_IP:-172.29.0.10}
@@ -183,6 +197,10 @@ services:
     command: tunnel --no-autoupdate run
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+      # cloudflared's request errors carry the full URL, and Xtream players
+      # put the customer's username and password in it. fatal keeps those
+      # out of the log (see CLOUDFLARED_LOGLEVEL in .env.example).
+      TUNNEL_LOGLEVEL: ${CLOUDFLARED_LOGLEVEL:-info}
     # A fixed address, so MMP can trust its X-Forwarded-For
     # (MMP_HTTP_TRUSTED_PROXIES=172.29.0.20).
     networks:

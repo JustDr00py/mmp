@@ -24,6 +24,9 @@ type VODSource interface {
 	ListUserVODCategories(ctx context.Context, arg db.ListUserVODCategoriesParams) ([]db.ListUserVODCategoriesRow, error)
 	ListUserVODItems(ctx context.Context, arg db.ListUserVODItemsParams) ([]db.ListUserVODItemsRow, error)
 	ListUserSeries(ctx context.Context, arg db.ListUserSeriesParams) ([]db.ListUserSeriesRow, error)
+	// ListUserVODGrants is the VOD categories the user's bouquets grant
+	// (what the list cache is keyed by).
+	ListUserVODGrants(ctx context.Context, userID int64) ([]int64, error)
 	// The *Copies lookups return a title and its copies on pooled
 	// providers, in playback order; none if the user may not see it.
 	ListUserVODItemCopies(ctx context.Context, arg db.ListUserVODItemCopiesParams) ([]db.ListUserVODItemCopiesRow, error)
@@ -215,9 +218,9 @@ func (h *Handlers) serveVOD(w http.ResponseWriter, r *http.Request, u db.User, a
 	case "get_series_categories":
 		err = h.vodCategories(w, ctx, u, admin, "series")
 	case "get_vod_streams":
-		err = h.vodStreams(w, ctx, u, admin, r.FormValue("category_id"))
+		err = h.vodStreams(w, r, u, admin, r.FormValue("category_id"))
 	case "get_series":
-		err = h.seriesList(w, ctx, u, admin, r.FormValue("category_id"))
+		err = h.seriesList(w, r, u, admin, r.FormValue("category_id"))
 	case "get_vod_info":
 		err = h.vodInfo(w, ctx, u, admin, r.FormValue("vod_id"))
 	case "get_series_info":
@@ -256,15 +259,28 @@ func (h *Handlers) vodCategories(w http.ResponseWriter, ctx context.Context, u d
 	return nil
 }
 
-func (h *Handlers) vodStreams(w http.ResponseWriter, ctx context.Context, u db.User, admin bool, category string) error {
+func (h *Handlers) vodStreams(w http.ResponseWriter, r *http.Request, u db.User, admin bool, category string) error {
 	cid, ok := categoryFilter(category)
 	if !ok {
 		writeXtream(w, []any{})
 		return nil
 	}
-	rows, err := h.VOD.ListUserVODItems(ctx, db.ListUserVODItemsParams{CategoryID: cid, UserID: u.ID, IsAdmin: admin})
+	spec := vodListSpec{Kind: "movie", Category: cid, UserID: u.ID, Admin: admin}
+	if h.VODLists != nil {
+		return h.serveVODList(w, r, spec)
+	}
+	out, err := h.vodRows(r.Context(), spec)
 	if err != nil {
 		return err
+	}
+	writeXtream(w, out)
+	return nil
+}
+
+func (h *Handlers) vodRows(ctx context.Context, spec vodListSpec) ([]xtreamVODStream, error) {
+	rows, err := h.VOD.ListUserVODItems(ctx, db.ListUserVODItemsParams{CategoryID: spec.Category, UserID: spec.UserID, IsAdmin: spec.Admin})
+	if err != nil {
+		return nil, err
 	}
 	clean := h.vodSettings(ctx).CleanTitles
 	out := make([]xtreamVODStream, 0, len(rows))
@@ -275,19 +291,31 @@ func (h *Handlers) vodStreams(w http.ResponseWriter, ctx context.Context, u db.U
 			CategoryID: strconv.FormatInt(m.CategoryID, 10), CategoryIDs: []int64{m.CategoryID},
 			ContainerExtension: m.ContainerExtension})
 	}
-	writeXtream(w, out)
-	return nil
+	return out, nil
 }
 
-func (h *Handlers) seriesList(w http.ResponseWriter, ctx context.Context, u db.User, admin bool, category string) error {
+func (h *Handlers) seriesList(w http.ResponseWriter, r *http.Request, u db.User, admin bool, category string) error {
 	cid, ok := categoryFilter(category)
 	if !ok {
 		writeXtream(w, []any{})
 		return nil
 	}
-	rows, err := h.VOD.ListUserSeries(ctx, db.ListUserSeriesParams{CategoryID: cid, UserID: u.ID, IsAdmin: admin})
+	spec := vodListSpec{Kind: "series", Category: cid, UserID: u.ID, Admin: admin}
+	if h.VODLists != nil {
+		return h.serveVODList(w, r, spec)
+	}
+	out, err := h.seriesRows(r.Context(), spec)
 	if err != nil {
 		return err
+	}
+	writeXtream(w, out)
+	return nil
+}
+
+func (h *Handlers) seriesRows(ctx context.Context, spec vodListSpec) ([]xtreamSeries, error) {
+	rows, err := h.VOD.ListUserSeries(ctx, db.ListUserSeriesParams{CategoryID: spec.Category, UserID: spec.UserID, IsAdmin: spec.Admin})
+	if err != nil {
+		return nil, err
 	}
 	clean := h.vodSettings(ctx).CleanTitles
 	out := make([]xtreamSeries, 0, len(rows))
@@ -299,8 +327,7 @@ func (h *Handlers) seriesList(w http.ResponseWriter, ctx context.Context, u db.U
 			LastModified: unixPtr(s.LastModified), Rating: rating, Rating5: five, BackdropPath: []string{},
 			CategoryID: strconv.FormatInt(s.CategoryID, 10), CategoryIDs: []int64{s.CategoryID}})
 	}
-	writeXtream(w, out)
-	return nil
+	return out, nil
 }
 
 func (h *Handlers) vodInfo(w http.ResponseWriter, ctx context.Context, u db.User, admin bool, idStr string) error {

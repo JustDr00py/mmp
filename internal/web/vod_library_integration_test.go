@@ -124,6 +124,15 @@ func TestVODLibrary(t *testing.T) {
 	_, err = q.AddVODCategoriesToBouquet(ctx, db.AddVODCategoriesToBouquetParams{BouquetID: bq.ID, CategoryIds: []int64{aAction}})
 	must(err)
 	must(q.AddUserBouquets(ctx, db.AddUserBouquetsParams{UserID: u.ID, BouquetIds: []int64{bq.ID}}))
+	// The grants (the customer list cache's key): the bouquet's category,
+	// once, even when two bouquets grant it.
+	bq2, _ := q.CreateBouquet(ctx, db.CreateBouquetParams{Name: "A action again"})
+	_, err = q.AddVODCategoriesToBouquet(ctx, db.AddVODCategoriesToBouquetParams{BouquetID: bq2.ID, CategoryIds: []int64{aAction}})
+	must(err)
+	must(q.AddUserBouquets(ctx, db.AddUserBouquetsParams{UserID: u.ID, BouquetIds: []int64{bq2.ID}}))
+	if g, err := q.ListUserVODGrants(ctx, u.ID); err != nil || len(g) != 1 || g[0] != aAction {
+		t.Errorf("grants = %v %v, want [%d]", g, err, aAction)
+	}
 	if c, _ := q.ListUserVODItemCopies(ctx, db.ListUserVODItemCopiesParams{ID: byKey["a11"], UserID: u.ID}); len(c) != 1 || c[0].ProviderID != a.ID {
 		t.Errorf("customer matrix copies = %+v, want a's only", c)
 	}

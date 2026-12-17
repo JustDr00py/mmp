@@ -40,6 +40,9 @@ type Handlers struct {
 	Streams StreamAttacher
 	HLS     *HLS      // nil: .m3u8 stream URLs are not served
 	VOD     VODSource // nil: movie/series actions answer empty
+	// VODLists caches the finished movie and series lists (nil = built
+	// for every request); call its Invalidate when the catalog changes.
+	VODLists *VODLists
 	// Slots enforces provider connection limits for VOD playback (shared
 	// with live sessions); nil = unenforced (tests).
 	Slots *proxy.Capacity
@@ -81,6 +84,9 @@ func (h *Handlers) Mount(r chi.Router) {
 		h.HLS.Mount(r)
 	}
 	h.mountVOD(r)
+	if h.VODLists != nil && h.VOD != nil {
+		h.VODLists.setRebuild(h.rebuildVODLists)
+	}
 }
 
 // Channel is one playable channel as customers see it.

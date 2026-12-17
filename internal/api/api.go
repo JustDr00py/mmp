@@ -27,6 +27,9 @@ type Env struct {
 	Refresh Refresher
 	Match   Matcher
 	Streams StreamAttacher
+	// AfterChange runs after every change made through the API, e.g. to
+	// drop cached customer lists; optional.
+	AfterChange func()
 	// Auth guards every route but login. Nil disables auth (unit tests).
 	Auth *auth.Authenticator
 	// LoginLimit locks out repeated login failures (nil = no limiting).
@@ -167,14 +170,21 @@ func Mount(r chi.Router, env *Env) {
 	})
 }
 
-// invalidateMatch drops the cached match proposals after every change made
-// through the API (see channel.Service.Invalidate).
+// invalidateMatch drops the cached match proposals (see
+// channel.Service.Invalidate) and runs AfterChange after every change made
+// through the API.
 func invalidateMatch(env *Env) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			next.ServeHTTP(w, r)
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && env.Match != nil {
+			if r.Method == http.MethodGet || r.Method == http.MethodHead {
+				return
+			}
+			if env.Match != nil {
 				env.Match.Invalidate()
+			}
+			if env.AfterChange != nil {
+				env.AfterChange()
 			}
 		})
 	}

@@ -51,6 +51,9 @@ type Matcher struct {
 	Gap  time.Duration
 	// Batch is how many titles are read at a time (matchBatch if zero).
 	Batch int32
+	// AfterRun, if set, runs when a pass ends (titles, posters and plots
+	// customers see may have changed).
+	AfterRun func()
 
 	running atomic.Bool
 	mu      sync.Mutex
@@ -116,6 +119,9 @@ func (m *Matcher) run(ctx context.Context, s Settings) (MatchStatus, error) {
 		m.setStatus(st)
 		m.Log.Info("vod library: tmdb pass", "searched", st.Searched, "matched", st.Matched, "missed", st.Missed,
 			"rechecked", st.Rechecked, "corrected", st.Corrected, "took", st.Finished.Sub(st.Started).Round(time.Second), "err", st.Err)
+		if m.AfterRun != nil {
+			m.AfterRun()
+		}
 		return st, err
 	}
 	failures := 0
